@@ -381,6 +381,9 @@ func TestSchemaResolvePath(t *testing.T) {
 
 func TestSchemaAndFieldNilSafety(t *testing.T) {
 	var s *Schema
+	if s.CamelCaseAliases() {
+		t.Error("nil Schema.CamelCaseAliases returned true")
+	}
 	if _, ok := s.Lookup("a"); ok {
 		t.Error("nil Schema.Lookup returned true")
 	}
@@ -413,4 +416,126 @@ func TestSchemaAndFieldNilSafety(t *testing.T) {
 	if len(slices.Collect(f.Children())) != 0 {
 		t.Error("nil Field.Children yielded elements")
 	}
+}
+
+func TestSchemaCamelCaseAliases(t *testing.T) {
+	specs := []FieldSpec{
+		{Name: "display_name", Kind: KindScalar},
+		{
+			Name: "book_author",
+			Kind: KindMessage,
+			Fields: []FieldSpec{
+				{Name: "given_name", Kind: KindScalar},
+				{Name: "family_name", Kind: KindScalar},
+			},
+		},
+		{
+			Name: "co_authors",
+			Kind: KindRepeated,
+			Fields: []FieldSpec{
+				{Name: "given_name", Kind: KindScalar},
+			},
+		},
+		{
+			Name: "user_reviews",
+			Kind: KindMap,
+			Fields: []FieldSpec{
+				{Name: "star_rating", Kind: KindScalar},
+			},
+		},
+	}
+
+	disabled := MustNewSchema(specs)
+	if disabled.CamelCaseAliases() {
+		t.Fatal("default Schema.CamelCaseAliases() = true, want false")
+	}
+	if _, ok := disabled.Lookup("displayName"); ok {
+		t.Error("Lookup(displayName) succeeded when CamelCaseAliases is disabled")
+	}
+	if _, ok := disabled.Lookup("bookAuthor.givenName"); ok {
+		t.Error("Lookup(bookAuthor.givenName) succeeded when CamelCaseAliases is disabled")
+	}
+
+	enabled := MustNewSchema(specs, SchemaOptions{}, SchemaOptions{CamelCaseAliases: true})
+	if !enabled.CamelCaseAliases() {
+		t.Fatal("enabled Schema.CamelCaseAliases() = false, want true")
+	}
+
+	for _, tc := range []struct {
+		lookup   string
+		wantPath string
+	}{
+		{lookup: "display_name", wantPath: "display_name"},
+		{lookup: "displayName", wantPath: "display_name"},
+		{lookup: "bookAuthor.givenName", wantPath: "book_author.given_name"},
+		{lookup: "book_author.familyName", wantPath: "book_author.family_name"},
+	} {
+		f, ok := enabled.Lookup(tc.lookup)
+		if !ok || f.Path() != tc.wantPath {
+			t.Errorf("Lookup(%q) = (%v, %v), want path %q", tc.lookup, f, ok, tc.wantPath)
+		}
+	}
+
+	for _, tc := range []struct {
+		mask     string
+		opts     []ParseOptions
+		wantPath string
+	}{
+		{mask: "displayName", wantPath: "display_name"},
+		{mask: "bookAuthor.givenName", wantPath: "book_author.given_name"},
+		{mask: "coAuthors.*.givenName", opts: []ParseOptions{{AllowCollectionWildcards: true}}, wantPath: "co_authors.given_name"},
+		{mask: "userReviews.`John Smith`.starRating", opts: []ParseOptions{{AllowMapKeys: true}}, wantPath: "user_reviews.star_rating"},
+	} {
+		m := MustParse(tc.mask, tc.opts...)
+		var p Path
+		for item := range m.Paths() {
+			p = item
+		}
+		f, ok := enabled.ResolvePath(p)
+		if !ok || f.Path() != tc.wantPath {
+			t.Errorf("ResolvePath(%q) = (%v, %v), want path %q", tc.mask, f, ok, tc.wantPath)
+		}
+	}
+
+	t.Run("collisions", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			fields []FieldSpec
+		}{
+			{
+				name: "alias_collides_with_sibling_field",
+				fields: []FieldSpec{
+					{Name: "display_name", Kind: KindScalar},
+					{Name: "displayName", Kind: KindScalar},
+				},
+			},
+			{
+				name: "alias_collides_with_another_alias",
+				fields: []FieldSpec{
+					{Name: "a_b", Kind: KindScalar},
+					{Name: "a__b", Kind: KindScalar},
+				},
+			},
+			{
+				name: "nested_alias_collision",
+				fields: []FieldSpec{
+					{
+						Name: "author",
+						Kind: KindMessage,
+						Fields: []FieldSpec{
+							{Name: "given_name", Kind: KindScalar},
+							{Name: "givenName", Kind: KindScalar},
+						},
+					},
+				},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, err := NewSchema(tc.fields, SchemaOptions{CamelCaseAliases: true}); !errors.Is(err, ErrInvalidSchema) {
+					t.Errorf("NewSchema(%s) error = %v, want %v", tc.name, err, ErrInvalidSchema)
+				}
+			})
+		}
+	})
 }

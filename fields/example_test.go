@@ -170,6 +170,35 @@ func ExampleSchema_ResolveRead() {
 	// 1
 }
 
+func ExampleSchema_ResolveRead_camelCaseAliases() {
+	// Enable CamelCaseAliases to accept JSON lowerCamelCase read masks and canonicalize paths to snake_case.
+	schema := fields.MustNewSchema([]fields.FieldSpec{
+		{Name: "display_name", Kind: fields.KindScalar},
+		{
+			Name: "book_author",
+			Kind: fields.KindMessage,
+			Fields: []fields.FieldSpec{
+				{Name: "given_name", Kind: fields.KindScalar},
+			},
+		},
+	}, fields.SchemaOptions{CamelCaseAliases: true})
+
+	plan, err := schema.ResolveRead(fields.MustParse("displayName,bookAuthor.givenName"))
+	if err != nil {
+		panic(err)
+	}
+
+	paths := make([]string, 0)
+	for p := range plan.Paths() {
+		paths = append(paths, p.String())
+	}
+	fmt.Println(paths)
+	fmt.Println(plan.Covers("display_name"), plan.Covers("displayName"))
+	// Output:
+	// [display_name book_author.given_name]
+	// true true
+}
+
 func ExampleSchema_ResolveCreate() {
 	// Create plans exclude identifier and output-only fields and verify required fields.
 	schema := fields.MustNewSchema([]fields.FieldSpec{

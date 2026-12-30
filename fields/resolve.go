@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/AndreiCocan/golang-aip/aipstatus"
@@ -790,6 +791,8 @@ func validatePathCore(
 	var outputOnlyAnc bool
 	var immutableAnc *Field
 	var targetsElement bool
+	canonicalized := first.value != cur.name
+	hasDynamicSeg := false
 
 	n := p.Len()
 	for i := 1; i < n; i++ {
@@ -797,6 +800,9 @@ func validatePathCore(
 			outputOnlyAnc = true
 		} else if immutableAnc == nil && isCheckableImmutable(cur) {
 			immutableAnc = cur
+		}
+		if cur.kind == KindRepeated || cur.kind == KindMap {
+			hasDynamicSeg = true
 		}
 
 		seg, _ := p.Segment(i)
@@ -807,13 +813,25 @@ func validatePathCore(
 		if res.unknown {
 			return validatedMaskPath{}, true, nil
 		}
+		if res.canonicalized {
+			canonicalized = true
+		}
 		cur = res.field
 		i = res.nextIdx
 		targetsElement = res.targetsElement
 	}
 
+	resolvedPath := p
+	if canonicalized {
+		if !hasDynamicSeg {
+			resolvedPath = cur.parsedPath
+		} else if rebuilt, ok := canonicalizePathAgainstSchema(schema, p); ok {
+			resolvedPath = rebuilt
+		}
+	}
+
 	return validatedMaskPath{
-		path:            p,
+		path:            resolvedPath,
 		field:           cur,
 		outputOnlyAnc:   outputOnlyAnc,
 		immutableAnc:    immutableAnc,
@@ -828,6 +846,7 @@ type pathStepResult struct {
 	nextIdx        int
 	targetsElement bool
 	unknown        bool
+	canonicalized  bool
 }
 
 func stepPathSegment(
@@ -909,7 +928,7 @@ func stepMessageSegment(
 		}
 		return pathStepResult{}, unknownFieldError(errCfg, p.String(), seg.value)
 	}
-	return pathStepResult{field: next, nextIdx: i}, nil
+	return pathStepResult{field: next, nextIdx: i, canonicalized: seg.value != next.name}, nil
 }
 
 func stepRepeatedSegment(
@@ -975,7 +994,7 @@ func stepCollectionElementChild(
 		}
 		return pathStepResult{}, unknownFieldError(errCfg, p.String(), nextSeg.value)
 	}
-	return pathStepResult{field: next, nextIdx: i + 1}, nil
+	return pathStepResult{field: next, nextIdx: i + 1, canonicalized: nextSeg.value != next.name}, nil
 }
 
 func stepMapSegment(
@@ -1514,7 +1533,85 @@ func entriesTouchDescendant(entries []Entry, ancestor Path) bool {
 	return false
 }
 
-func entriesCoverString(entries []Entry, path string) bool {
+func canonicalizePathAgainstSchema(schema *Schema, p Path) (Path, bool) {
+	if schema == nil || p.Len() == 0 {
+		return Path{}, false
+	}
+	first, _ := p.Segment(0)
+	if first.kind != SegmentField {
+		return Path{}, false
+	}
+	cur, ok := schema.lookupRoot(first.value)
+	if !ok {
+		return Path{}, false
+	}
+
+	n := p.Len()
+	var segBuf [inlineSegmentCap]Segment
+	segs := segBuf[:0]
+	if n > inlineSegmentCap {
+		segs = make([]Segment, 0, n)
+	}
+	segs = append(segs, Segment{kind: SegmentField, value: cur.name})
+
+	for i := 1; i < n; i++ {
+		next, nextIdx, ok := appendCanonicalSegment(cur, p, i, &segs)
+		if !ok {
+			return Path{}, false
+		}
+		cur = next
+		i = nextIdx
+	}
+
+	return makePath(segs, joinPathSegments(segs, len(p.raw)+8)), true
+}
+
+func appendCanonicalSegment(cur *Field, p Path, i int, segs *[]Segment) (*Field, int, bool) {
+	seg, _ := p.Segment(i)
+	switch cur.kind {
+	case KindMessage:
+		if seg.kind != SegmentField {
+			return nil, i, false
+		}
+		next, ok := cur.Child(seg.value)
+		if !ok {
+			return nil, i, false
+		}
+		*segs = append(*segs, Segment{kind: SegmentField, value: next.name})
+		return next, i, true
+	case KindRepeated, KindMap:
+		*segs = append(*segs, seg)
+		if i+1 >= p.Len() {
+			return cur, i, true
+		}
+		nextSeg, _ := p.Segment(i + 1)
+		if nextSeg.kind != SegmentField {
+			return nil, i, false
+		}
+		next, ok := cur.Child(nextSeg.value)
+		if !ok {
+			return nil, i, false
+		}
+		*segs = append(*segs, Segment{kind: SegmentField, value: next.name})
+		return next, i + 1, true
+	default:
+		return nil, i, false
+	}
+}
+
+func joinPathSegments(segs []Segment, capHint int) string {
+	var b strings.Builder
+	b.Grow(capHint)
+	for i, s := range segs {
+		if i > 0 {
+			b.WriteByte('.')
+		}
+		b.WriteString(s.String())
+	}
+	return b.String()
+}
+
+func entriesCoverString(schema *Schema, entries []Entry, path string) bool {
 	if len(entries) == 0 || path == "" || !utf8.ValidString(path) {
 		return false
 	}
@@ -1527,7 +1624,15 @@ func entriesCoverString(entries []Entry, path string) bool {
 	if err != nil {
 		return false
 	}
-	return entriesCoverPath(entries, target)
+	if entriesCoverPath(entries, target) {
+		return true
+	}
+	if schema != nil && schema.camelCaseAliases {
+		if canonical, ok := canonicalizePathAgainstSchema(schema, target); ok {
+			return entriesCoverPath(entries, canonical)
+		}
+	}
+	return false
 }
 
 // Schema returns the [Schema] against which p was resolved, or nil if p is nil.
@@ -1659,12 +1764,13 @@ func (p *UpdatePlan) RequiredFields() iter.Seq[*Field] {
 	}
 }
 
-// Covers reports whether p's writable entries cover path at segment boundaries.
+// Covers reports whether p's writable entries cover path at segment boundaries,
+// resolving lowerCamelCase aliases when enabled on the schema.
 func (p *UpdatePlan) Covers(path string) bool {
 	if p == nil {
 		return false
 	}
-	return entriesCoverString(p.entries, path)
+	return entriesCoverString(p.schema, p.entries, path)
 }
 
 // VerifyImmutable checks p's immutable fields using changed, honoring
@@ -1821,12 +1927,13 @@ func (p *ReadPlan) IgnoredFields() iter.Seq[*Field] {
 	}
 }
 
-// Covers reports whether p's readable entries cover path at segment boundaries.
+// Covers reports whether p's readable entries cover path at segment boundaries,
+// resolving lowerCamelCase aliases when enabled on the schema.
 func (p *ReadPlan) Covers(path string) bool {
 	if p == nil {
 		return false
 	}
-	return entriesCoverString(p.entries, path)
+	return entriesCoverString(p.schema, p.entries, path)
 }
 
 // Schema returns the [Schema] against which p was resolved, or nil if p is nil.
@@ -1908,12 +2015,13 @@ func (p *CreatePlan) RequiredFields() iter.Seq[*Field] {
 	}
 }
 
-// Covers reports whether p's writable entries cover path at segment boundaries.
+// Covers reports whether p's writable entries cover path at segment boundaries,
+// resolving lowerCamelCase aliases when enabled on the schema.
 func (p *CreatePlan) Covers(path string) bool {
 	if p == nil {
 		return false
 	}
-	return entriesCoverString(p.entries, path)
+	return entriesCoverString(p.schema, p.entries, path)
 }
 
 // VerifyRequired checks all writable required fields of p's schema using truthy with

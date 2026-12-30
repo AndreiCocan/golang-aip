@@ -937,9 +937,148 @@ func BenchmarkResolveUpdate(b *testing.B) {
 	}
 }
 
+func TestResolveCamelCaseAliases(t *testing.T) {
+	s := MustNewSchema([]FieldSpec{
+		{Name: "name", Kind: KindScalar, Behaviors: BehaviorIdentifier},
+		{Name: "display_name", Kind: KindScalar},
+		{Name: "create_time", Kind: KindScalar, Behaviors: BehaviorOutputOnly},
+		{Name: "secret_token", Kind: KindScalar, Behaviors: BehaviorInputOnly},
+		{
+			Name: "book_author",
+			Kind: KindMessage,
+			Fields: []FieldSpec{
+				{Name: "given_name", Kind: KindScalar},
+				{Name: "family_name", Kind: KindScalar},
+			},
+		},
+		{
+			Name: "co_authors",
+			Kind: KindRepeated,
+			Fields: []FieldSpec{
+				{Name: "given_name", Kind: KindScalar},
+			},
+		},
+		{
+			Name: "user_reviews",
+			Kind: KindMap,
+			Fields: []FieldSpec{
+				{Name: "star_rating", Kind: KindScalar},
+			},
+		},
+		{Name: "user_labels", Kind: KindMap},
+	}, SchemaOptions{CamelCaseAliases: true})
+
+	t.Run("ResolveRead canonicalizes paths, deduplicates mixed casing, and preserves map keys", func(t *testing.T) {
+		mask := MustParse(
+			"displayName,bookAuthor.givenName,book_author.given_name,coAuthors.*.givenName,userReviews.`John Smith`.starRating,userLabels.myKey,secretToken",
+			ParseOptions{AllowMapKeys: true, AllowCollectionWildcards: true},
+		)
+		plan, err := s.ResolveRead(mask, ReadOptions{AllowMapKeys: true, AllowCollectionWildcards: true})
+		if err != nil {
+			t.Fatalf("ResolveRead() error = %v", err)
+		}
+		var gotPaths []string
+		for p := range plan.Paths() {
+			gotPaths = append(gotPaths, p.String())
+		}
+		wantPaths := []string{
+			"display_name",
+			"book_author.given_name",
+			"co_authors.*.given_name",
+			"user_reviews.`John Smith`.star_rating",
+			"user_labels.myKey",
+		}
+		if diff := cmp.Diff(wantPaths, gotPaths); diff != "" {
+			t.Errorf("ReadPlan.Paths() mismatch (-want +got):\n%s", diff)
+		}
+		if !plan.Covers("display_name") || !plan.Covers("displayName") {
+			t.Errorf("ReadPlan.Covers(display_name/displayName) = (%v, %v), want (true, true)", plan.Covers("display_name"), plan.Covers("displayName"))
+		}
+		if !plan.Covers("book_author.given_name") || !plan.Covers("bookAuthor.givenName") {
+			t.Error("ReadPlan.Covers failed on nested camelCase path")
+		}
+		if !plan.Covers("user_labels.myKey") || !plan.Covers("userLabels.myKey") {
+			t.Error("ReadPlan.Covers failed on map key path")
+		}
+		var ignored []string
+		for p := range plan.IgnoredPaths() {
+			ignored = append(ignored, p.String())
+		}
+		if diff := cmp.Diff([]string{"secret_token"}, ignored); diff != "" {
+			t.Errorf("ReadPlan.IgnoredPaths() mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("ResolveUpdate canonicalizes writable and ignored paths", func(t *testing.T) {
+		mask := MustParse("displayName,bookAuthor.givenName,createTime")
+		plan, err := s.ResolveUpdate(mask, UpdateOptions{SkipImmutableCheck: true})
+		if err != nil {
+			t.Fatalf("ResolveUpdate() error = %v", err)
+		}
+		var gotPaths []string
+		for p := range plan.Paths() {
+			gotPaths = append(gotPaths, p.String())
+		}
+		if diff := cmp.Diff([]string{"display_name", "book_author.given_name"}, gotPaths); diff != "" {
+			t.Errorf("UpdatePlan.Paths() mismatch (-want +got):\n%s", diff)
+		}
+		if !plan.Covers("display_name") || !plan.Covers("displayName") {
+			t.Error("UpdatePlan.Covers failed on display_name/displayName")
+		}
+		var ignored []string
+		for p := range plan.IgnoredPaths() {
+			ignored = append(ignored, p.String())
+		}
+		if diff := cmp.Diff([]string{"create_time"}, ignored); diff != "" {
+			t.Errorf("UpdatePlan.IgnoredPaths() mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("ViewRegistry resolves camelCase mask against view", func(t *testing.T) {
+		reg := MustNewViewRegistry(s, []ViewSpec{
+			{View: ViewBasic, Name: "BASIC", Paths: []string{"name", "display_name"}},
+			{View: ViewFull, Name: "FULL", All: true},
+		})
+		plan, err := reg.Resolve(ViewBasic, MustParse("displayName"))
+		if err != nil {
+			t.Fatalf("ViewRegistry.Resolve() error = %v", err)
+		}
+		var gotPaths []string
+		for p := range plan.Paths() {
+			gotPaths = append(gotPaths, p.String())
+		}
+		if diff := cmp.Diff([]string{"display_name"}, gotPaths); diff != "" {
+			t.Errorf("ViewRegistry plan paths mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
 func BenchmarkResolveRead(b *testing.B) {
 	s := testBookSchema()
 	m := MustParse("name,title,author.given_name")
+	b.ReportAllocs()
+	for b.Loop() {
+		plan, err := s.ResolveRead(m)
+		if err != nil {
+			b.Fatal(err)
+		}
+		_ = plan
+	}
+}
+
+func BenchmarkResolveReadCamelCase(b *testing.B) {
+	s := MustNewSchema([]FieldSpec{
+		{Name: "name", Kind: KindScalar, Behaviors: BehaviorIdentifier},
+		{Name: "display_name", Kind: KindScalar},
+		{
+			Name: "book_author",
+			Kind: KindMessage,
+			Fields: []FieldSpec{
+				{Name: "given_name", Kind: KindScalar},
+			},
+		},
+	}, SchemaOptions{CamelCaseAliases: true})
+	m := MustParse("name,displayName,bookAuthor.givenName")
 	b.ReportAllocs()
 	for b.Loop() {
 		plan, err := s.ResolveRead(m)

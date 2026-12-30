@@ -53,17 +53,32 @@ type FieldSpec struct {
 	OneofGroup string
 }
 
+// SchemaOptions configures [NewSchema] and [MustNewSchema].
+//
+// The zero value disables lowerCamelCase field aliases. When multiple structs
+// are supplied, boolean flags combine with logical OR.
+type SchemaOptions struct {
+	// CamelCaseAliases enables automatic lowerCamelCase alias lookup for
+	// snake_case field names across [Schema.Lookup], [Schema.ResolvePath],
+	// [Field.Child], [Schema.ResolveRead], [Schema.ResolveUpdate], and plan
+	// Covers checks. Resolved plan entries always use canonical schema paths.
+	// Collisions fail [NewSchema] with [ErrInvalidSchema].
+	CamelCaseAliases bool
+}
+
 // Schema is an immutable, validated tree of resource field definitions used to
 // resolve update, read, and create plans.
 //
 // Schema values are safe for concurrent read access, and all read methods are
 // safe to call on a nil receiver.
 type Schema struct {
-	roots           []*Field
-	rootIndex       map[string]*Field
-	fieldCount      int
-	etagField       *Field
-	identifierField *Field
+	roots            []*Field
+	rootIndex        map[string]*Field
+	rootAliases      map[string]*Field
+	camelCaseAliases bool
+	fieldCount       int
+	etagField        *Field
+	identifierField  *Field
 }
 
 // Field is an immutable node in a [Schema] describing a single resource field.
@@ -78,6 +93,7 @@ type Field struct {
 	isETag                 bool
 	children               []*Field
 	childIndex             map[string]*Field
+	childAliases           map[string]*Field
 	hasNonWritableOnUpdate bool
 	hasNonWritableOnCreate bool
 	hasNonWritableOnUpsert bool
@@ -85,45 +101,55 @@ type Field struct {
 }
 
 type schemaBuildState struct {
-	fieldCount      int
-	etagField       *Field
-	identifierField *Field
+	fieldCount       int
+	etagField        *Field
+	identifierField  *Field
+	camelCaseAliases bool
 }
 
 // NewSchema validates fields and constructs an immutable [Schema].
 // It returns an error wrapping [ErrInvalidSchema] (and [ErrInvalidBehavior] when
 // behavior validation fails) if fields is empty, contains invalid or duplicate names,
-// invalid kinds or behaviors, invalid oneof declarations, or invalid child placements.
-func NewSchema(fields []FieldSpec) (*Schema, error) {
+// invalid kinds or behaviors, invalid oneof declarations, invalid child placements,
+// or colliding lowerCamelCase aliases when [SchemaOptions.CamelCaseAliases] is enabled.
+func NewSchema(fields []FieldSpec, opts ...SchemaOptions) (*Schema, error) {
 	if len(fields) == 0 {
 		return nil, fmt.Errorf("%w: schema must define at least one field", ErrInvalidSchema)
 	}
-	var state schemaBuildState
-	roots, rootIndex, err := buildFields(fields, "", 1, &state)
+	var camelAliases bool
+	for _, opt := range opts {
+		if opt.CamelCaseAliases {
+			camelAliases = true
+		}
+	}
+	state := schemaBuildState{camelCaseAliases: camelAliases}
+	roots, rootIndex, rootAliases, err := buildFields(fields, "", 1, &state)
 	if err != nil {
 		return nil, err
 	}
 	return &Schema{
-		roots:           roots,
-		rootIndex:       rootIndex,
-		fieldCount:      state.fieldCount,
-		etagField:       state.etagField,
-		identifierField: state.identifierField,
+		roots:            roots,
+		rootIndex:        rootIndex,
+		rootAliases:      rootAliases,
+		camelCaseAliases: camelAliases,
+		fieldCount:       state.fieldCount,
+		etagField:        state.etagField,
+		identifierField:  state.identifierField,
 	}, nil
 }
 
 // MustNewSchema calls [NewSchema] and panics if schema construction fails.
-func MustNewSchema(fields []FieldSpec) *Schema {
-	s, err := NewSchema(fields)
+func MustNewSchema(fields []FieldSpec, opts ...SchemaOptions) *Schema {
+	s, err := NewSchema(fields, opts...)
 	if err != nil {
 		panic(err)
 	}
 	return s
 }
 
-func buildFields(specs []FieldSpec, parentPath string, depth int, state *schemaBuildState) ([]*Field, map[string]*Field, error) {
+func buildFields(specs []FieldSpec, parentPath string, depth int, state *schemaBuildState) ([]*Field, map[string]*Field, map[string]*Field, error) {
 	if len(specs) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	fields := make([]*Field, 0, len(specs))
 	seenNames := make(map[string]struct{}, len(specs))
@@ -132,14 +158,23 @@ func buildFields(specs []FieldSpec, parentPath string, depth int, state *schemaB
 	for _, spec := range specs {
 		f, err := buildSingleField(spec, parentPath, depth, state, seenNames, seenOneofs)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		fields = append(fields, f)
 	}
 
 	for oneof := range seenOneofs {
 		if _, collides := seenNames[oneof]; collides {
-			return nil, nil, fmt.Errorf("%w: oneof group %q collides with field name", ErrInvalidSchema, oneof)
+			return nil, nil, nil, fmt.Errorf("%w: oneof group %q collides with field name", ErrInvalidSchema, oneof)
+		}
+	}
+
+	var aliases map[string]*Field
+	if state.camelCaseAliases {
+		var err error
+		aliases, err = buildCamelAliases(fields, seenNames, parentPath)
+		if err != nil {
+			return nil, nil, nil, err
 		}
 	}
 
@@ -150,7 +185,51 @@ func buildFields(specs []FieldSpec, parentPath string, depth int, state *schemaB
 			index[f.name] = f
 		}
 	}
-	return fields, index, nil
+	return fields, index, aliases, nil
+}
+
+func buildCamelAliases(fields []*Field, canonical map[string]struct{}, parentPath string) (map[string]*Field, error) {
+	var aliases map[string]*Field
+	for _, f := range fields {
+		alias := snakeToCamel(f.name)
+		if alias == "" || alias == f.name {
+			continue
+		}
+		if _, collides := canonical[alias]; collides {
+			return nil, fmt.Errorf("%w: camelCase alias %q for field %q collides with sibling field", ErrInvalidSchema, alias, f.path)
+		}
+		if aliases == nil {
+			aliases = make(map[string]*Field)
+		}
+		if existing, dup := aliases[alias]; dup {
+			scope := parentPath
+			if scope == "" {
+				scope = "<root>"
+			}
+			return nil, fmt.Errorf("%w: camelCase alias %q in %s collides between %q and %q", ErrInvalidSchema, alias, scope, existing.name, f.name)
+		}
+		aliases[alias] = f
+	}
+	return aliases, nil
+}
+
+func snakeToCamel(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	upperNext := false
+	for i := range len(s) {
+		c := s[i]
+		if c == '_' {
+			upperNext = true
+			continue
+		}
+		if upperNext && c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		upperNext = false
+		b.WriteByte(c)
+	}
+	return b.String()
 }
 
 func buildSingleField(
@@ -181,22 +260,23 @@ func buildSingleField(
 		seenOneofs[spec.OneofGroup] = struct{}{}
 	}
 
-	children, childIndex, err := buildFields(spec.Fields, fullPath, depth+1, state)
+	children, childIndex, childAliases, err := buildFields(spec.Fields, fullPath, depth+1, state)
 	if err != nil {
 		return nil, err
 	}
 
 	isETag := depth == 1 && spec.Name == "etag" && spec.Kind == KindScalar
 	f := &Field{
-		name:       spec.Name,
-		path:       fullPath,
-		parsedPath: makeFieldPath(fullPath),
-		kind:       spec.Kind,
-		behaviors:  spec.Behaviors,
-		oneofGroup: spec.OneofGroup,
-		isETag:     isETag,
-		children:   children,
-		childIndex: childIndex,
+		name:         spec.Name,
+		path:         fullPath,
+		parsedPath:   makeFieldPath(fullPath),
+		kind:         spec.Kind,
+		behaviors:    spec.Behaviors,
+		oneofGroup:   spec.OneofGroup,
+		isETag:       isETag,
+		children:     children,
+		childIndex:   childIndex,
+		childAliases: childAliases,
 	}
 	computeDescendantFlags(f)
 
@@ -267,19 +347,33 @@ func (s *Schema) lookupRoot(name string) (*Field, bool) {
 		return nil, false
 	}
 	if s.rootIndex != nil {
-		f, ok := s.rootIndex[name]
-		return f, ok
+		if f, ok := s.rootIndex[name]; ok {
+			return f, true
+		}
+	} else {
+		for _, f := range s.roots {
+			if f.name == name {
+				return f, true
+			}
+		}
 	}
-	for _, f := range s.roots {
-		if f.name == name {
+	if s.rootAliases != nil {
+		if f, ok := s.rootAliases[name]; ok {
 			return f, true
 		}
 	}
 	return nil, false
 }
 
+// CamelCaseAliases reports whether lowerCamelCase field aliases are enabled on s.
+func (s *Schema) CamelCaseAliases() bool {
+	return s != nil && s.camelCaseAliases
+}
+
 // Lookup finds a field by its dot-separated schema field path (for example,
-// "author.given_name"). It returns (nil, false) if s is nil or path does not exist.
+// "author.given_name", or lowerCamelCase aliases such as "author.givenName"
+// when [SchemaOptions.CamelCaseAliases] is enabled). It returns (nil, false)
+// if s is nil or path does not exist.
 func (s *Schema) Lookup(path string) (*Field, bool) {
 	if s == nil || path == "" {
 		return nil, false
@@ -314,7 +408,8 @@ func (s *Schema) Lookup(path string) (*Field, bool) {
 }
 
 // ResolvePath resolves a parsed field mask [Path] against s, accounting for
-// message traversal, collection wildcards, and map keys.
+// message traversal, collection wildcards, map keys, and enabled
+// lowerCamelCase aliases.
 // It returns (nil, false) if s is nil or p does not resolve to a field in s.
 func (s *Schema) ResolvePath(p Path) (*Field, bool) {
 	if s == nil || p.Len() == 0 {
@@ -525,17 +620,25 @@ func (f *Field) HasChildren() bool {
 	return f != nil && len(f.children) > 0
 }
 
-// Child returns the direct child field with the given name, if present.
+// Child returns the direct child field with the given name (or enabled
+// lowerCamelCase alias), if present.
 func (f *Field) Child(name string) (*Field, bool) {
 	if f == nil || len(f.children) == 0 {
 		return nil, false
 	}
 	if f.childIndex != nil {
-		c, ok := f.childIndex[name]
-		return c, ok
+		if c, ok := f.childIndex[name]; ok {
+			return c, true
+		}
+	} else {
+		for _, c := range f.children {
+			if c.name == name {
+				return c, true
+			}
+		}
 	}
-	for _, c := range f.children {
-		if c.name == name {
+	if f.childAliases != nil {
+		if c, ok := f.childAliases[name]; ok {
 			return c, true
 		}
 	}
