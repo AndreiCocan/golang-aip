@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	connectrpc.com/connect/v2 v2.2.0
-	github.com/AndreiCocan/golang-aip v0.1.0
-	github.com/AndreiCocan/golang-aip/proto v0.1.0
+	github.com/AndreiCocan/golang-aip v0.2.0
+	github.com/AndreiCocan/golang-aip/proto v0.2.0
 	github.com/google/go-cmp v0.7.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
 	google.golang.org/protobuf v1.36.12
