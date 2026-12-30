@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Format, Lint & Vuln
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jdx/mise-action@v2
+
+      - name: Initialize multi-module workspace
+        run: |
+          work_file="${RUNNER_TEMP}/ci.work"
+          GOWORK="${work_file}" mise exec -- go work init . ./proto ./http ./grpc ./connect ./postgres ./postgres/pgx
+          echo "GOWORK=${work_file}" >> "${GITHUB_ENV}"
+
+      - name: Check formatting
+        run: |
+          mise run fmt
+          git diff --exit-code
+
+      - name: Run linters
+        run: |
+          mise run lint
+          (cd postgres/pgx && mise exec -- golangci-lint run --config ../../.golangci.yml --build-tags=integration ./...)
+
+      - name: Run vulnerability check
+        run: mise run vuln
+
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jdx/mise-action@v2
+
+      - name: Initialize multi-module workspace
+        run: |
+          work_file="${RUNNER_TEMP}/ci.work"
+          GOWORK="${work_file}" mise exec -- go work init . ./proto ./http ./grpc ./connect ./postgres ./postgres/pgx
+          echo "GOWORK=${work_file}" >> "${GITHUB_ENV}"
+
+      - name: Run tests with race detector
+        run: mise run test
+
+  integration:
+    name: PostgreSQL Integration & EXPLAIN
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jdx/mise-action@v2
+
+      - name: Initialize multi-module workspace
+        run: |
+          work_file="${RUNNER_TEMP}/ci.work"
+          GOWORK="${work_file}" mise exec -- go work init . ./proto ./http ./grpc ./connect ./postgres ./postgres/pgx
+          echo "GOWORK=${work_file}" >> "${GITHUB_ENV}"
+
+      - name: Run PostgreSQL 16 and 18 integration and EXPLAIN suites
+        run: mise run test:integration
