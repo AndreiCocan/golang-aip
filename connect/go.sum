@@ -2,6 +2,10 @@ cloud.google.com/go/longrunning v1.6.0 h1:Bq/qwA7qNnSniVX0MUiy+VxUkLL/6b2tS33Zup
 cloud.google.com/go/longrunning v1.6.0/go.mod h1:4LCDE2kCTCkPpOOYBC5V4lMK48reUYaLPy6tHryhbDI=
 connectrpc.com/connect/v2 v2.2.0 h1:XAVqW0onPSDdaktOmetX57dihVhpBE6VEtzPgoDgUfw=
 connectrpc.com/connect/v2 v2.2.0/go.mod h1:fdsnNGYs0GgxGFVU/kqQARYcIlfcsJfffEkTFr/LHNg=
+github.com/AndreiCocan/golang-aip v0.1.0 h1:/+9eEPI8iKGRUGTF0Uc6eNWsTqEk2kjl9hr2DyKER8s=
+github.com/AndreiCocan/golang-aip v0.1.0/go.mod h1:dBrxC4b4wj8SBNK80ZKhE6Ua0jdAt1l4P1eq+PVJQ9w=
+github.com/AndreiCocan/golang-aip/proto v0.1.0 h1:wLXRqDPryYEcGipRbiMEIk66qoM0PGiKEJ6ftC60vFc=
+github.com/AndreiCocan/golang-aip/proto v0.1.0/go.mod h1:bgtZY+oU9rLDXiaBCvYQ1wMImJ1OhsoYrB26ZwdTtUY=
 github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek=
