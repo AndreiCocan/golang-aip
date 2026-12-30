@@ -1,0 +1,469 @@
+version: "2"
+
+run:
+  timeout: 5m
+  build-tags:
+    - integration
+
+linters:
+  default: all
+  disable:
+    - arangolint
+    - clickhouselint
+    - cyclop
+    - decorder
+    - dupl
+    - embeddedstructfieldcheck
+    - err113
+    - exhaustruct
+    - exhaustruct_v5
+    - forbidigo
+    - funcorder
+    - funlen
+    - ginkgolinter
+    - gochecknoglobals
+    - goconst
+    - gocyclo
+    - godox
+    - goheader
+    - gomodguard
+    - gomodguard_v2
+    - gosmopolitan
+    - grouper
+    - importas
+    - inamedparam
+    - ireturn
+    - lll
+    - maintidx
+    - mnd
+    - nlreturn
+    - noinlineerr
+    - nonamedreturns
+    - paralleltest
+    - perfsprint
+    - prealloc
+    - tagalign
+    - tagliatelle
+    - testifylint
+    - testpackage
+    - varnamelen
+    - wrapcheck
+    - wsl
+    - wsl_v5
+    - zerologlint
+
+  settings:
+    depguard:
+      rules:
+        core-stdlib:
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/proto/**"
+            - "!**/http/**"
+            - "!**/grpc/**"
+            - "!**/connect/**"
+            - "!**/postgres/**"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "golang.org/x/text"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/proto"
+              desc: "Core packages must not import sibling sub-module proto."
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "Core packages must not import sibling sub-module http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "Core packages must not import sibling sub-module grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "Core packages must not import sibling sub-module connect."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "Core packages must not import sibling sub-module postgres."
+        core-tests:
+          files:
+            - "$test"
+            - "!**/proto/**"
+            - "!**/http/**"
+            - "!**/grpc/**"
+            - "!**/connect/**"
+            - "!**/postgres/**"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "golang.org/x/text"
+            - "github.com/google/go-cmp/cmp"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/proto"
+              desc: "Core tests must not import sibling sub-module proto."
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "Core tests must not import sibling sub-module http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "Core tests must not import sibling sub-module grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "Core tests must not import sibling sub-module connect."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "Core tests must not import sibling sub-module postgres."
+        http-stdlib:
+          files:
+            - "**/http/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/proto"
+              desc: "http sub-module must not import sibling sub-module proto."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "http sub-module must not import sibling sub-module grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "http sub-module must not import sibling sub-module connect."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "http sub-module must not import sibling sub-module postgres."
+        http-tests:
+          files:
+            - "**/http/*_test.go"
+            - "**/http/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "github.com/google/go-cmp/cmp"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/proto"
+              desc: "http tests must not import sibling sub-module proto."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "http tests must not import sibling sub-module grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "http tests must not import sibling sub-module connect."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "http tests must not import sibling sub-module postgres."
+        postgres-no-driver:
+          files:
+            - "**/postgres/**"
+            - "!**/postgres/pgx/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+          deny:
+            - pkg: "database/sql"
+              desc: "postgres sub-module must remain driver-agnostic and must not import database/sql."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres/pgx"
+              desc: "postgres sub-module must remain driver-agnostic and must not import postgres/pgx."
+            - pkg: "github.com/AndreiCocan/golang-aip/proto"
+              desc: "postgres sub-module must not import sibling sub-module proto."
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "postgres sub-module must not import sibling sub-module http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "postgres sub-module must not import sibling sub-module grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "postgres sub-module must not import sibling sub-module connect."
+        postgres-tests:
+          files:
+            - "**/postgres/*_test.go"
+            - "**/postgres/**/*_test.go"
+            - "!**/postgres/pgx/**"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "github.com/google/go-cmp/cmp"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres/pgx"
+              desc: "postgres tests must not import postgres/pgx."
+            - pkg: "github.com/AndreiCocan/golang-aip/proto"
+              desc: "postgres tests must not import sibling sub-module proto."
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "postgres tests must not import sibling sub-module http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "postgres tests must not import sibling sub-module grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "postgres tests must not import sibling sub-module connect."
+        proto-deps:
+          files:
+            - "**/proto/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "google.golang.org/protobuf"
+            - "google.golang.org/genproto/googleapis/api"
+            - "google.golang.org/genproto/googleapis/rpc"
+            - "cloud.google.com/go/longrunning/autogen/longrunningpb"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "proto sub-module must not import http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "proto sub-module must not import grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "proto sub-module must not import connect."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "proto sub-module must not import postgres."
+            - pkg: "google.golang.org/grpc"
+              desc: "proto sub-module must not depend on grpc."
+            - pkg: "connectrpc.com/connect"
+              desc: "proto sub-module must not depend on connect."
+            - pkg: "github.com/jackc/pgx"
+              desc: "proto sub-module must not depend on pgx."
+        proto-tests:
+          files:
+            - "**/proto/*_test.go"
+            - "**/proto/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "google.golang.org/protobuf"
+            - "google.golang.org/genproto/googleapis/api"
+            - "google.golang.org/genproto/googleapis/rpc"
+            - "cloud.google.com/go/longrunning/autogen/longrunningpb"
+            - "github.com/google/go-cmp/cmp"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "proto tests must not import http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "proto tests must not import grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "proto tests must not import connect."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "proto tests must not import postgres."
+            - pkg: "google.golang.org/grpc"
+              desc: "proto tests must not depend on grpc."
+            - pkg: "connectrpc.com/connect"
+              desc: "proto tests must not depend on connect."
+            - pkg: "github.com/jackc/pgx"
+              desc: "proto tests must not depend on pgx."
+        grpc-deps:
+          files:
+            - "**/grpc/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "google.golang.org/grpc"
+            - "google.golang.org/protobuf"
+            - "google.golang.org/genproto/googleapis/rpc"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "grpc sub-module must not import http."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "grpc sub-module must not import connect."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "grpc sub-module must not import postgres."
+            - pkg: "connectrpc.com/connect"
+              desc: "grpc sub-module must not depend on connect."
+            - pkg: "github.com/jackc/pgx"
+              desc: "grpc sub-module must not depend on pgx."
+        grpc-tests:
+          files:
+            - "**/grpc/*_test.go"
+            - "**/grpc/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "google.golang.org/grpc"
+            - "google.golang.org/protobuf"
+            - "google.golang.org/genproto/googleapis/rpc"
+            - "github.com/google/go-cmp/cmp"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "grpc tests must not import http."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "grpc tests must not import connect."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "grpc tests must not import postgres."
+            - pkg: "connectrpc.com/connect"
+              desc: "grpc tests must not depend on connect."
+            - pkg: "github.com/jackc/pgx"
+              desc: "grpc tests must not depend on pgx."
+        connect-deps:
+          files:
+            - "**/connect/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "connectrpc.com/connect/v2"
+            - "google.golang.org/protobuf"
+            - "google.golang.org/genproto/googleapis/rpc"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "connect sub-module must not import http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "connect sub-module must not import grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "connect sub-module must not import postgres."
+            - pkg: "google.golang.org/grpc"
+              desc: "connect sub-module must not depend on grpc."
+            - pkg: "github.com/jackc/pgx"
+              desc: "connect sub-module must not depend on pgx."
+        connect-tests:
+          files:
+            - "**/connect/*_test.go"
+            - "**/connect/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "connectrpc.com/connect/v2"
+            - "google.golang.org/protobuf"
+            - "google.golang.org/genproto/googleapis/rpc"
+            - "github.com/google/go-cmp/cmp"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "connect tests must not import http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "connect tests must not import grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/postgres"
+              desc: "connect tests must not import postgres."
+            - pkg: "google.golang.org/grpc"
+              desc: "connect tests must not depend on grpc."
+            - pkg: "github.com/jackc/pgx"
+              desc: "connect tests must not depend on pgx."
+        pgx-deps:
+          files:
+            - "**/postgres/pgx/**"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "github.com/jackc/pgx/v5"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/proto"
+              desc: "postgres/pgx sub-module must not import proto."
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "postgres/pgx sub-module must not import http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "postgres/pgx sub-module must not import grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "postgres/pgx sub-module must not import connect."
+            - pkg: "google.golang.org/grpc"
+              desc: "postgres/pgx sub-module must not depend on grpc."
+            - pkg: "connectrpc.com/connect"
+              desc: "postgres/pgx sub-module must not depend on connect."
+            - pkg: "google.golang.org/protobuf"
+              desc: "postgres/pgx sub-module must not depend on protobuf."
+            - pkg: "github.com/testcontainers/testcontainers-go"
+              desc: "postgres/pgx production code must not import testcontainers-go."
+        pgx-tests:
+          files:
+            - "**/postgres/pgx/*_test.go"
+            - "**/postgres/pgx/**/*_test.go"
+          allow:
+            - "$gostd"
+            - "github.com/AndreiCocan/golang-aip"
+            - "github.com/jackc/pgx/v5"
+            - "github.com/google/go-cmp/cmp"
+            - "github.com/testcontainers/testcontainers-go"
+          deny:
+            - pkg: "github.com/AndreiCocan/golang-aip/proto"
+              desc: "postgres/pgx tests must not import proto."
+            - pkg: "github.com/AndreiCocan/golang-aip/http"
+              desc: "postgres/pgx tests must not import http."
+            - pkg: "github.com/AndreiCocan/golang-aip/grpc"
+              desc: "postgres/pgx tests must not import grpc."
+            - pkg: "github.com/AndreiCocan/golang-aip/connect"
+              desc: "postgres/pgx tests must not import connect."
+            - pkg: "google.golang.org/grpc"
+              desc: "postgres/pgx tests must not depend on grpc."
+            - pkg: "connectrpc.com/connect"
+              desc: "postgres/pgx tests must not depend on connect."
+            - pkg: "google.golang.org/protobuf"
+              desc: "postgres/pgx tests must not depend on protobuf."
+        testing-hygiene:
+          files:
+            - "$all"
+          deny:
+            - pkg: "github.com/stretchr/testify"
+              desc: "Use testing and github.com/google/go-cmp/cmp."
+            - pkg: "github.com/onsi/ginkgo"
+              desc: "Use testing and github.com/google/go-cmp/cmp."
+            - pkg: "github.com/onsi/gomega"
+              desc: "Use testing and github.com/google/go-cmp/cmp."
+            - pkg: "go.uber.org/mock"
+              desc: "Use hand-written fakes instead of mocking frameworks."
+            - pkg: "github.com/golang/mock"
+              desc: "Use hand-written fakes instead of mocking frameworks."
+            - pkg: "github.com/stretchr/objx"
+              desc: "Use testing and github.com/google/go-cmp/cmp."
+            - pkg: "gotest.tools"
+              desc: "Use testing and github.com/google/go-cmp/cmp."
+
+    errorlint:
+      errorf: false
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    gocognit:
+      min-complexity: 25
+
+    godoclint:
+      default: basic
+
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+
+    nakedret:
+      max-func-lines: 0
+
+    nolintlint:
+      allow-unused: false
+      require-explanation: true
+      require-specific: true
+
+    revive:
+      enable-all-rules: false
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: early-return
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+
+    staticcheck:
+      checks:
+        - all
+
+  exclusions:
+    generated: lax
+    rules:
+      - path: _test\.go
+        linters:
+          - forcetypeassert
+          - gocognit
+          - gosec
+          - nestif
+
+formatters:
+  enable:
+    - gofmt
+    - gci
+  settings:
+    gci:
+      custom-order: true
+      sections:
+        - standard
+        - default
+        - prefix(github.com/AndreiCocan/golang-aip)
+        - blank
+  exclusions:
+    generated: lax
