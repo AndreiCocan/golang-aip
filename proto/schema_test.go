@@ -264,6 +264,28 @@ func TestFieldSchema(t *testing.T) {
 		t.Errorf("FieldSchema(depth=0) error = %v, want nil (default depth)", err)
 	}
 
+	camelSchema := MustFieldSchema(resMD, FieldSchemaOptions{CamelCaseAliases: true})
+	if !camelSchema.CamelCaseAliases() {
+		t.Errorf("FieldSchema(CamelCaseAliases: true).CamelCaseAliases() = false, want true")
+	}
+	if f, ok := camelSchema.Lookup("createTime"); !ok || f.Path() != "create_time" {
+		t.Errorf("camelSchema.Lookup(createTime) = (%v, %v), want create_time", f, ok)
+	}
+	if f, ok := camelSchema.Lookup("rootNode.id"); !ok || f.Path() != "root_node.id" {
+		t.Errorf("camelSchema.Lookup(rootNode.id) = (%v, %v), want root_node.id", f, ok)
+	}
+	plan, err := camelSchema.ResolveRead(fields.MustParse("createTime,wrappedScore"))
+	if err != nil {
+		t.Fatalf("camelSchema.ResolveRead() error = %v", err)
+	}
+	var gotPaths []string
+	for p := range plan.Paths() {
+		gotPaths = append(gotPaths, p.String())
+	}
+	if diff := cmp.Diff([]string{"create_time", "wrapped_score"}, gotPaths); diff != "" {
+		t.Errorf("camelSchema.ResolveRead() paths mismatch (-want +got):\n%s", diff)
+	}
+
 	if _, err := FieldSchema(nil); !errors.Is(err, ErrInvalidDescriptor) {
 		t.Errorf("FieldSchema(nil) = %v, want ErrInvalidDescriptor", err)
 	}

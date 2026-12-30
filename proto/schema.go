@@ -24,13 +24,16 @@ var ErrInvalidDescriptor = errors.New("aipproto: invalid descriptor")
 
 // FieldSchemaOptions configures [FieldSchema] and [MustFieldSchema].
 //
-// The zero value uses [DefaultMaxSchemaDepth]. When multiple values are
-// supplied, positive MaxDepth values overwrite earlier values. Negative
-// MaxDepth values fail with [ErrInvalidOption].
+// The zero value uses [DefaultMaxSchemaDepth] and disables lowerCamelCase field
+// aliases. When multiple values are supplied, positive MaxDepth values overwrite
+// earlier values and boolean flags combine with logical OR. Negative MaxDepth
+// values fail with [ErrInvalidOption].
 type FieldSchemaOptions struct {
 	// MaxDepth limits message nesting depth expanded when deriving a [fields.Schema]
 	// (0 uses [DefaultMaxSchemaDepth]).
 	MaxDepth int
+	// CamelCaseAliases sets [fields.SchemaOptions.CamelCaseAliases].
+	CamelCaseAliases bool
 }
 
 // FilterSchemaOptions configures [FilterSchema] and [MustFilterSchema].
@@ -83,7 +86,8 @@ type OrderSchemaOptions struct {
 }
 
 type fieldSchemaConfig struct {
-	maxDepth int
+	maxDepth         int
+	camelCaseAliases bool
 }
 
 func buildFieldSchemaConfig(opts []FieldSchemaOptions) (fieldSchemaConfig, error) {
@@ -94,6 +98,9 @@ func buildFieldSchemaConfig(opts []FieldSchemaOptions) (fieldSchemaConfig, error
 		}
 		if opt.MaxDepth > 0 {
 			cfg.maxDepth = opt.MaxDepth
+		}
+		if opt.CamelCaseAliases {
+			cfg.camelCaseAliases = true
 		}
 	}
 	return cfg, nil
@@ -241,7 +248,7 @@ func FieldSchema(md protoreflect.MessageDescriptor, opts ...FieldSchemaOptions) 
 	if err != nil {
 		return nil, err
 	}
-	return fields.NewSchema(specs)
+	return fields.NewSchema(specs, fields.SchemaOptions{CamelCaseAliases: cfg.camelCaseAliases})
 }
 
 // MustFieldSchema calls [FieldSchema] and panics on error.

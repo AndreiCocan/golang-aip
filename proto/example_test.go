@@ -196,6 +196,26 @@ func ExampleFieldSchema() {
 	// covers title: true covers create_time: false
 }
 
+func ExampleFieldSchema_camelCaseAliases() {
+	// Enable CamelCaseAliases to accept JSON lowerCamelCase field masks on protobuf schemas.
+	bookMD := exampleBookFile().Messages().ByName("Book")
+	schema := aipproto.MustFieldSchema(bookMD, aipproto.FieldSchemaOptions{
+		CamelCaseAliases: true,
+	})
+
+	plan, err := schema.ResolveRead(fields.MustParse("title,createTime"))
+	if err != nil {
+		panic(err)
+	}
+	paths := make([]string, 0)
+	for p := range plan.Paths() {
+		paths = append(paths, p.String())
+	}
+	fmt.Println(paths)
+	// Output:
+	// [title create_time]
+}
+
 func ExampleFilterSchema() {
 	// Derive a typed filtering.Schema directly from a protobuf message descriptor.
 	bookMD := exampleBookFile().Messages().ByName("Book")

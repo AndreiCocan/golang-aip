@@ -171,6 +171,8 @@ func NewBookSchemas(bookMD protoreflect.MessageDescriptor) BookSchemas {
 }
 ```
 
+Set `CamelCaseAliases: true` (`FieldSchemaOptions.CamelCaseAliases`, `FilterSchemaOptions.Schema.CamelCaseAliases`, and `OrderSchemaOptions.CamelCaseAliases`) when HTTP/JSON clients send `lowerCamelCase` field names and you want them canonicalized to protobuf `snake_case` paths.
+
 ### Resource Annotations and Registry (`ExtractResource` / `NewResourceRegistry`)
 
 Extract `google.api.resource` metadata and build a concurrency-safe `*aipproto.ResourceRegistry` from your compiled proto file descriptors to validate resource names and resolve `google.api.resource_reference` fields:
