@@ -1,6 +1,13 @@
 # Changelog
 
 All notable changes to golang-aip are documented in this file.
+## [0.2.0] - 2026-12-30
+
+### Features
+
+- **fields**: Add CamelCaseAliases option to Schema
+- **proto**: Forward CamelCaseAliases in FieldSchemaOptions
+
 ## [0.1.0] - 2026-12-30
 
 ### Features
